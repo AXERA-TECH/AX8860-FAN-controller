@@ -1,0 +1,9 @@
+[project]
+name = "ax8860-temperature-monitor"
+version = "0.1.0"
+description = "AX8860P 串口温度监视器"
+requires-python = ">=3.13"
+dependencies = ["pyserial>=3.5,<4"]
+
+[tool.uv]
+package = false

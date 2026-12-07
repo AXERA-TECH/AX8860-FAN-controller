@@ -1,0 +1,30 @@
+# Keil build output
+Output/
+Objects/
+Listings/
+*.o
+*.obj
+*.axf
+*.hex
+*.bin
+*.elf
+*.map
+*.lnp
+*.dep
+*.crf
+*.d
+*.lst
+*.htm
+*.build_log.htm
+*.log
+
+# Local IDE and debugger state
+*.uvguix.*
+*.uvoptx
+*.bak
+*.saved_uv4
+JLinkLog.txt
+JLinkSettings.ini
+
+# Keil RTE generated target configuration
+RTE/_*/RTE_Components.h

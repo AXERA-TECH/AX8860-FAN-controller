@@ -1,0 +1,11 @@
+si SWD
+speed 4000
+connect
+r
+h
+erase
+loadfile "E:/AX8860_FAN/Keil_Project/Output/Objects/STM32F103_FanController.hex"
+mem32 0x080011E8 2
+r
+g
+exit

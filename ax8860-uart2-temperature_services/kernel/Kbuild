@@ -1,0 +1,1 @@
+obj-m := ax8860_uart2_live.o

@@ -1,0 +1,29 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+    fragment@0 {
+        target-path = "/soc/pinctrl@28204000";
+        __overlay__ {
+            uart2_live_tx: uart2-live-tx-pins {
+                function = "UART2_TXD";
+                pins = "GPIO1_A07";
+            };
+
+            uart2_live_rx: uart2-live-rx-pins {
+                function = "UART2_RXD";
+                pins = "GPIO1_A06";
+            };
+        };
+    };
+
+    fragment@1 {
+        target-path = "/soc/uart@2e008000";
+        __overlay__ {
+            pinctrl-names = "default";
+            pinctrl-0 = <&uart2_live_tx &uart2_live_rx>;
+            clock-frequency = <200000000>;
+            status = "okay";
+        };
+    };
+};
