@@ -5,11 +5,8 @@
 #include <stdint.h>
 #include "stm32f10x.h"
 
-/*
- * The requirement specifies an 8 MHz crystal. The supplied schematic shows
- * a 12 MHz crystal, so this is intentionally a single, visible setting.
- */
-#define BOARD_HSE_HZ                  8000000UL
+/* External high-speed crystal frequency. */
+#define BOARD_HSE_HZ                  12000000UL
 #define SYSTEM_CLOCK_HZ               72000000UL
 
 void Clock_Init(void);

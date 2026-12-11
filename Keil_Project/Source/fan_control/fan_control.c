@@ -197,7 +197,11 @@ void FanControl_Init(void)
     output_compare.TIM_OutputState = TIM_OutputState_Enable;
     output_compare.TIM_OutputNState = TIM_OutputNState_Disable;
     output_compare.TIM_Pulse = s_dma_compare;
-    output_compare.TIM_OCPolarity = TIM_OCPolarity_High;
+    /*
+     * The external NMOS open-drain stage inverts the PWM. Low polarity keeps
+     * the logical duty in Config/UI unchanged while inverting PB0 electrically.
+     */
+    output_compare.TIM_OCPolarity = TIM_OCPolarity_Low;
     output_compare.TIM_OCNPolarity = TIM_OCNPolarity_High;
     output_compare.TIM_OCIdleState = TIM_OCIdleState_Reset;
     output_compare.TIM_OCNIdleState = TIM_OCNIdleState_Reset;

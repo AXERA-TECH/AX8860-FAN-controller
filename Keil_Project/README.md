@@ -8,7 +8,7 @@
 - Keil 工程：`STM32F103_FanController.uvprojx`
 - 目标器件：STM32F103C8T6，64 KB Flash，20 KB RAM
 - 系统时钟：72 MHz
-- 当前 Crystal 配置：8 MHz PLL x9
+- 当前 Crystal 配置：12 MHz PLL x6
 - OLED：SSD1306 兼容 128x64 面板，逻辑纵屏 64x128
 - 正式固件大小：Code 9044 B，RO-data 8160 B，RAM 2692 B
 
@@ -36,7 +36,7 @@
 | OLED D1/MOSI | PA7 | SPI1_MOSI | 屏幕数据输出 |
 | USART1_TX | PA9 | USART1_TX | 控制台输出/看门狗日志 |
 | USART1_RX | PA10 | USART1_RX | 单字符命令输入 |
-| 风扇 PWM | PB0 | TIM3_CH3 | 25 kHz，高电平有效 |
+| 风扇 PWM | PB0 | TIM3_CH3 | 25 kHz，低极性输出，经外部 NMOS 开漏极反相 |
 | OLED DC | PB1 | GPIO 推挽输出 | 命令/数据选择 |
 | SWDIO/SWCLK | PA13/PA14 | SWD | 下载与调试 |
 
@@ -117,6 +117,8 @@ CRC 参数为多项式 `0x07`、初值 `0x00`、不反射、最终异或 `0x00`�
 - 目标变化时应用快升慢降限速。
 - 串口失联或协议持续无效超过 1 秒：立即强制 100%。
 - 正常控制占空比严格限制在 1% 到 100%，不会写入 0%。
+- 外部 NMOS 开漏驱动会反相 PWM，因此 TIM3_CH3 使用低极性输出；软件和 UI 中显示的
+  占空比仍是反相前的逻辑占空比。
 
 测速逻辑为 PA0 上升沿计数，每秒读取一次脉冲数：
 
