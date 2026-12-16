@@ -81,6 +81,89 @@ static void Display_DrawFan(uint32_t now_ms)
                     FanFrames[frame_index]);
 }
 
+static uint8_t Display_Ipv4Width(const uint8_t *ipv4)
+{
+    uint8_t width = 3U;
+    uint8_t i;
+
+    for (i = 0U; i < 4U; i++)
+    {
+        if (ipv4[i] >= 100U)
+        {
+            width = (uint8_t)(width + 15U);
+        }
+        else if (ipv4[i] >= 10U)
+        {
+            width = (uint8_t)(width + 10U);
+        }
+        else
+        {
+            width = (uint8_t)(width + 5U);
+        }
+    }
+    return width;
+}
+
+static bool Display_Ipv4IsAllZero(const uint8_t *ipv4)
+{
+    return (ipv4[0] == 0U) &&
+           (ipv4[1] == 0U) &&
+           (ipv4[2] == 0U) &&
+           (ipv4[3] == 0U);
+}
+
+static void Display_DrawIpv4(uint8_t x, uint8_t y, const uint8_t *ipv4)
+{
+    uint8_t i;
+    uint8_t value;
+
+    for (i = 0U; i < 4U; i++)
+    {
+        value = ipv4[i];
+        if (value >= 100U)
+        {
+            OLED_DrawChar(x, y, (char)('0' + value / 100U));
+            x = (uint8_t)(x + 5U);
+        }
+        if (value >= 10U)
+        {
+            OLED_DrawChar(x, y, (char)('0' + (value / 10U) % 10U));
+            x = (uint8_t)(x + 5U);
+        }
+        OLED_DrawChar(x, y, (char)('0' + value % 10U));
+        x = (uint8_t)(x + 5U);
+
+        if (i < 3U)
+        {
+            /* The dot occupies one horizontal pixel column. */
+            OLED_DrawPixel(x, (uint8_t)(y + 5U), true);
+            OLED_DrawPixel(x, (uint8_t)(y + 6U), true);
+            x++;
+        }
+    }
+}
+
+static void Display_DrawIpv4Placeholder(uint8_t x, uint8_t y)
+{
+    uint8_t octet;
+    uint8_t dash;
+
+    for (octet = 0U; octet < 4U; octet++)
+    {
+        for (dash = 0U; dash < 2U; dash++)
+        {
+            OLED_DrawChar(x, y, '-');
+            x = (uint8_t)(x + 5U);
+        }
+        if (octet < 3U)
+        {
+            OLED_DrawPixel(x, (uint8_t)(y + 5U), true);
+            OLED_DrawPixel(x, (uint8_t)(y + 6U), true);
+            x++;
+        }
+    }
+}
+
 void Display_Init(void)
 {
     OLED_Init();
@@ -89,6 +172,7 @@ void Display_Init(void)
 
 void Display_Update(int32_t temperature_milli_c,
                     bool temperature_valid,
+                    const uint8_t *ipv4,
                     uint32_t rpm,
                     uint8_t duty_percent,
                     bool fail_safe,
@@ -99,22 +183,37 @@ void Display_Update(int32_t temperature_milli_c,
 
     OLED_Clear();
 
+    OLED_DrawString(0U, 0U, "IPv4:");
+    if (ipv4 != 0)
+    {
+        if (Display_Ipv4IsAllZero(ipv4))
+        {
+            Display_DrawIpv4Placeholder(10U, 10U);
+        }
+        else
+        {
+            uint8_t ip_width = Display_Ipv4Width(ipv4);
+            Display_DrawIpv4((uint8_t)((OLED_WIDTH - ip_width) / 2U),
+                             10U,
+                             ipv4);
+        }
+    }
+
     length = 0U;
     Display_AppendString(line, &length, "NUP-Temp:");
-    OLED_DrawString(0U, 0U, line);
+    OLED_DrawString(0U, 25U, line);
 
     length = 0U;
     Display_AppendTemperature(line, &length, temperature_milli_c);
     Display_AppendString(line, &length, "~C");
-    OLED_DrawString(0U, 10U, line);
-
-    OLED_DrawString(0U, 25U, "PwmDriver:");
-    length = 0U;
-    Display_AppendUnsigned(line, &length, duty_percent);
-    Display_AppendString(line, &length, " %");
     OLED_DrawString(0U, 35U, line);
 
-    OLED_DrawString(0U, 50U, "FAN:");
+    length = 0U;
+    Display_AppendString(line, &length, "FAN: ");
+    Display_AppendUnsigned(line, &length, duty_percent);
+    Display_AppendChar(line, &length, '%');
+    OLED_DrawString(0U, 50U, line);
+
     length = 0U;
     Display_AppendUnsigned(line, &length, rpm);
     Display_AppendString(line, &length, " rpm");

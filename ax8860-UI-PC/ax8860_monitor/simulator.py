@@ -1,4 +1,4 @@
-"""模拟 AX8860P 主板，按温度协议向所选串口发送数据帧。"""
+"""模拟 AX8860P 主板，按九字节温度/IPv4 协议向串口发送数据帧。"""
 
 from dataclasses import dataclass
 import queue
@@ -8,13 +8,11 @@ from typing import Callable
 
 import serial
 
-from .protocol import encode_frame
+from .protocol import encode_frame, encode_ipv4
 
 
 MIN_RATE_HZ = 1
 MAX_RATE_HZ = 100
-MIN_FAN_RPM = 0
-MAX_FAN_RPM = 5000
 MIN_TEMPERATURE_CENTIDEGREES = 0
 MAX_TEMPERATURE_CENTIDEGREES = 10_000
 
@@ -37,6 +35,7 @@ class SimulatedBoardSender(threading.Thread):
         *,
         rate_hz: int = 10,
         temperature_centidegrees: int = 5000,
+        ipv4: str = "0.0.0.0",
         serial_factory: Callable = serial.Serial,
     ) -> None:
         super().__init__(name="ax8860-board-simulator", daemon=True)
@@ -49,6 +48,7 @@ class SimulatedBoardSender(threading.Thread):
         self._temperature_centidegrees = self._validate_temperature(
             temperature_centidegrees
         )
+        self._ipv4 = encode_ipv4(ipv4)
 
     @staticmethod
     def _validate_rate(rate_hz: int) -> int:
@@ -82,6 +82,11 @@ class SimulatedBoardSender(threading.Thread):
         with self._condition:
             return self._temperature_centidegrees
 
+    @property
+    def ipv4(self) -> str:
+        with self._condition:
+            return ".".join(str(value) for value in self._ipv4)
+
     def set_rate_hz(self, rate_hz: int) -> None:
         rate = self._validate_rate(rate_hz)
         with self._condition:
@@ -94,20 +99,36 @@ class SimulatedBoardSender(threading.Thread):
             self._temperature_centidegrees = temperature
             self._condition.notify_all()
 
+    def set_ipv4(self, ipv4: str) -> None:
+        packed = encode_ipv4(ipv4)
+        with self._condition:
+            self._ipv4 = packed
+            self._condition.notify_all()
+
     def stop(self) -> None:
         with self._condition:
             self._stop_requested = True
             self._condition.notify_all()
 
-    def _next_send_settings(self, last_sent: float | None) -> tuple[int, int] | None:
+    def _next_send_settings(
+        self, last_sent: float | None
+    ) -> tuple[int, int, bytes] | None:
         """等到下一发送时刻，并在参数调整时立即重算等待时间。"""
         with self._condition:
             while not self._stop_requested:
                 if last_sent is None:
-                    return self._rate_hz, self._temperature_centidegrees
+                    return (
+                        self._rate_hz,
+                        self._temperature_centidegrees,
+                        self._ipv4,
+                    )
                 delay = last_sent + 1.0 / self._rate_hz - time.monotonic()
                 if delay <= 0:
-                    return self._rate_hz, self._temperature_centidegrees
+                    return (
+                        self._rate_hz,
+                        self._temperature_centidegrees,
+                        self._ipv4,
+                    )
                 self._condition.wait(delay)
         return None
 
@@ -134,8 +155,8 @@ class SimulatedBoardSender(threading.Thread):
                     settings = self._next_send_settings(last_sent)
                     if settings is None:
                         break
-                    _, centidegrees = settings
-                    raw = encode_frame(centidegrees)
+                    _, centidegrees, ipv4 = settings
+                    raw = encode_frame(centidegrees, ipv4)
                     written = connection.write(raw)
                     if written != len(raw):
                         raise serial.SerialTimeoutException(

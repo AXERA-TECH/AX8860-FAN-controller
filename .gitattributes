@@ -1,0 +1,21 @@
+# Normalize text files; checked-out line endings follow the platform.
+* text=auto
+
+# Files used directly by Linux must keep LF on every platform.
+*.sh text eol=lf
+*.service text eol=lf
+*.py text eol=lf
+*.dts text eol=lf
+Kbuild text eol=lf
+
+# Windows scripts keep CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary project artifacts must never be converted.
+*.dtbo binary
+*.bmp binary
+*.png binary
+*.pdf binary
+*.dwg binary
+*.eprj2 binary

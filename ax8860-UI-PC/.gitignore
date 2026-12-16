@@ -1,3 +1,16 @@
 # Python cache and virtual environment
 __pycache__/
 .venv/
+*.py[cod]
+*.egg-info/
+
+# Test, type-check and coverage output
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Python packaging output
+build/
+dist/

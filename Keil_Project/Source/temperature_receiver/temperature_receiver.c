@@ -1,13 +1,14 @@
 #include "temperature_receiver.h"
 #include "sys_config.h"
 
-#define FRAME_LENGTH                  5U
+#define FRAME_LENGTH                  9U
 #define FRAME_HEADER_0                0xA5U
 #define FRAME_HEADER_1                0x5AU
 
 static uint8_t s_window[FRAME_LENGTH];
 static uint8_t s_window_count;
 static volatile int32_t s_latest_milli_c;
+static volatile uint8_t s_latest_ipv4[4];
 static volatile uint32_t s_last_valid_ms;
 static volatile uint32_t s_rx_bytes;
 static volatile uint32_t s_valid_frames;
@@ -54,13 +55,17 @@ static void TemperatureReceiver_ByteReceived(uint8_t byte)
 
     if ((s_window[0] == FRAME_HEADER_0) &&
         (s_window[1] == FRAME_HEADER_1) &&
-        (CRC8_Calculate(s_window, 4U) == s_window[4]))
+        (CRC8_Calculate(s_window, 8U) == s_window[8]))
     {
         int16_t temperature_centi_c =
             (int16_t)((uint16_t)s_window[2] |
                       ((uint16_t)s_window[3] << 8U));
 
         s_latest_milli_c = (int32_t)temperature_centi_c * 10;
+        s_latest_ipv4[0] = s_window[4];
+        s_latest_ipv4[1] = s_window[5];
+        s_latest_ipv4[2] = s_window[6];
+        s_latest_ipv4[3] = s_window[7];
         s_last_valid_ms = System_GetTick();
         s_has_valid_frame = true;
         s_valid_frames++;
@@ -72,13 +77,16 @@ static void TemperatureReceiver_ByteReceived(uint8_t byte)
     }
 
     /*
-     * Shift by one byte rather than discarding all five bytes. This implements
+     * Shift by one byte rather than discarding all nine bytes. This implements
      * the required recovery from the next candidate header after CRC failure.
      */
-    s_window[0] = s_window[1];
-    s_window[1] = s_window[2];
-    s_window[2] = s_window[3];
-    s_window[3] = s_window[4];
+    {
+        uint8_t i;
+        for (i = 0U; i < (FRAME_LENGTH - 1U); i++)
+        {
+            s_window[i] = s_window[i + 1U];
+        }
+    }
     s_window_count = FRAME_LENGTH - 1U;
 }
 
@@ -90,6 +98,10 @@ void TemperatureReceiver_Init(uint32_t baud_rate)
 
     s_window_count = 0U;
     s_latest_milli_c = 0;
+    s_latest_ipv4[0] = 0U;
+    s_latest_ipv4[1] = 0U;
+    s_latest_ipv4[2] = 0U;
+    s_latest_ipv4[3] = 0U;
     s_last_valid_ms = 0U;
     s_rx_bytes = 0U;
     s_valid_frames = 0U;
@@ -136,6 +148,40 @@ bool TemperatureReceiver_GetLatest(int32_t *temperature_milli_c)
         *temperature_milli_c = s_latest_milli_c;
     }
     return true;
+}
+
+bool TemperatureReceiver_GetIpv4(uint8_t *ipv4)
+{
+    uint32_t primask;
+    bool has_valid_frame;
+
+    if (ipv4 == 0)
+    {
+        return s_has_valid_frame;
+    }
+
+    primask = __get_PRIMASK();
+    __disable_irq();
+    has_valid_frame = s_has_valid_frame;
+    if (has_valid_frame)
+    {
+        ipv4[0] = s_latest_ipv4[0];
+        ipv4[1] = s_latest_ipv4[1];
+        ipv4[2] = s_latest_ipv4[2];
+        ipv4[3] = s_latest_ipv4[3];
+    }
+    else
+    {
+        ipv4[0] = 0U;
+        ipv4[1] = 0U;
+        ipv4[2] = 0U;
+        ipv4[3] = 0U;
+    }
+    if (primask == 0U)
+    {
+        __enable_irq();
+    }
+    return has_valid_frame;
 }
 
 uint32_t TemperatureReceiver_GetAgeMs(uint32_t now_ms)

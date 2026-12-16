@@ -1,5 +1,5 @@
 [Unit]
-Description=AX8860 maximum NPU temperature over UART2
+Description=AX8860 maximum NPU temperature and local IP over UART2
 After=systemd-udevd.service sys-kernel-debug.mount
 
 [Service]

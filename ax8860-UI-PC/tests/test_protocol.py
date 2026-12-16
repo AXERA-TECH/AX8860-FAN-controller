@@ -2,17 +2,42 @@ import random
 import unittest
 
 from ax8860_monitor.monitor import Monitor
-from ax8860_monitor.protocol import FrameParser, crc8, encode_frame
+from ax8860_monitor.protocol import (
+    FRAME_SIZE,
+    FrameParser,
+    crc8,
+    encode_frame,
+    encode_ipv4,
+)
 
 
 class FrameParserTests(unittest.TestCase):
-    def test_crc_catalogue_vector_and_readme_example(self):
+    def test_crc_catalogue_vector_and_full_protocol_example(self):
         self.assertEqual(crc8(b"123456789"), 0xF4)
-        frame = encode_frame(3385)
-        self.assertEqual(frame, bytes.fromhex("A5 5A 39 0D 75"))
+        frame = encode_frame(3385, "10.126.29.209")
+        self.assertEqual(frame, bytes.fromhex("A5 5A 39 0D 0A 7E 1D D1 2C"))
+        self.assertEqual(len(frame), FRAME_SIZE)
         parsed = FrameParser().feed(frame)
         self.assertEqual(len(parsed.frames), 1)
         self.assertEqual(parsed.frames[0].celsius, 33.85)
+        self.assertEqual(parsed.frames[0].ipv4, "10.126.29.209")
+        self.assertTrue(parsed.frames[0].has_valid_ip)
+
+    def test_missing_or_zero_ip_is_encoded_as_four_zero_bytes(self):
+        for value in (None, "", "0.0.0.0", " 0.0.0.0 "):
+            frame = encode_frame(3385, value)
+            self.assertEqual(len(frame), FRAME_SIZE)
+            self.assertEqual(frame[4:8], b"\x00\x00\x00\x00")
+            parsed = FrameParser().feed(frame)
+            self.assertEqual(parsed.frames[0].ipv4, "0.0.0.0")
+            self.assertFalse(parsed.frames[0].has_valid_ip)
+
+    def test_ipv4_accepts_text_and_four_bytes_and_rejects_invalid_values(self):
+        self.assertEqual(encode_ipv4(" 10.126.29.209 "), bytes.fromhex("0A 7E 1D D1"))
+        self.assertEqual(encode_ipv4(bytearray.fromhex("C0 A8 01 0A")), bytes.fromhex("C0 A8 01 0A"))
+        for value in ("256.1.1.1", "192.168.1", "not-an-ip", b"\x01\x02\x03", b"\x01\x02\x03\x04\x05"):
+            with self.assertRaises(ValueError):
+                encode_ipv4(value)
 
     def test_signed_minimum_negative_and_maximum_temperature(self):
         parser = FrameParser()
@@ -23,13 +48,13 @@ class FrameParserTests(unittest.TestCase):
         parser = FrameParser()
         frame = encode_frame(3385)
         self.assertEqual(parser.feed(b"noise" + frame[:1]).discarded_bytes, 5)
-        self.assertEqual(parser.feed(frame[1:4]).frames, ())
-        first_tail = parser.feed(frame[4:] + encode_frame(3210) + encode_frame(4012))
+        self.assertEqual(parser.feed(frame[1:8]).frames, ())
+        first_tail = parser.feed(frame[8:] + encode_frame(3210) + encode_frame(4012))
         self.assertEqual([entry.centidegrees for entry in first_tail.frames], [3385, 3210, 4012])
 
     def test_rejects_bad_crc_and_recovers_next_frame(self):
         bad = bytearray(encode_frame(3385))
-        bad[4] ^= 0x80
+        bad[8] ^= 0x80
         parser = FrameParser()
         result = parser.feed(b"\x00\x7e" + bad + encode_frame(3210))
         self.assertEqual([entry.centidegrees for entry in result.frames], [3210])
@@ -54,7 +79,7 @@ class FrameParserTests(unittest.TestCase):
     def test_deterministic_chunked_stream_decoding(self):
         randomizer = random.Random(8860)
         expected = [randomizer.randint(-32768, 32767) for _ in range(500)]
-        stream = b"".join(encode_frame(value) for value in expected)
+        stream = b"".join(encode_frame(value, "10.126.29.209") for value in expected)
         parser = FrameParser()
         actual = []
         offset = 0
@@ -73,7 +98,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(monitor.state(3.0), "error")
 
         parser = FrameParser()
-        monitor.receive(parser.feed(encode_frame(3385)), 5, 3.1)
+        monitor.receive(parser.feed(encode_frame(3385)), FRAME_SIZE, 3.1)
         self.assertEqual(monitor.state(3.1), "valid")
         self.assertEqual(monitor.state(4.099), "valid")
         # 3.1 是二进制浮点数，略晚于实际的一秒以免恰好处在舍入边界。
@@ -84,9 +109,9 @@ class WatchdogTests(unittest.TestCase):
         monitor = Monitor()
         monitor.open(0.0)
         bad = bytearray(encode_frame(3385))
-        bad[4] ^= 0x01
+        bad[8] ^= 0x01
         result = parser.feed(bad)
-        monitor.receive(result, 5, 0.9)
+        monitor.receive(result, FRAME_SIZE, 0.9)
         self.assertEqual(monitor.crc_errors, 1)
         self.assertEqual(monitor.state(1.0), "error")
 

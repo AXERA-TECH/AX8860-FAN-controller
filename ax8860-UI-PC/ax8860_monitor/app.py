@@ -12,12 +12,11 @@ from tkinter import ttk
 from serial.tools import list_ports
 
 from .monitor import Monitor, TIMEOUT_SECONDS
+from .protocol import FRAME_SIZE, encode_ipv4
 from .serial_io import SerialReader
 from .simulator import (
-    MAX_FAN_RPM,
     MAX_RATE_HZ,
     MAX_TEMPERATURE_CENTIDEGREES,
-    MIN_FAN_RPM,
     MIN_RATE_HZ,
     MIN_TEMPERATURE_CENTIDEGREES,
     SimulatedBoardSender,
@@ -36,6 +35,7 @@ RED = "#ff657a"
 AMBER = "#f7c66d"
 FONT = "Microsoft YaHei UI" if sys.platform == "win32" else "sans-serif"
 MONO = "Consolas" if sys.platform == "win32" else "monospace"
+HEX_PLACEHOLDER = " ".join(["--"] * FRAME_SIZE)
 
 
 class TemperatureApp:
@@ -74,8 +74,8 @@ class TemperatureApp:
         self.demo_mode_var = tk.StringVar(value="正常发送")
         self.sim_port_var = tk.StringVar()
         self.sim_rate_var = tk.IntVar(value=10)
-        self.sim_fan_var = tk.IntVar(value=2500)
         self.sim_temperature_var = tk.DoubleVar(value=50.0)
+        self.sim_ip_var = tk.StringVar(value="0.0.0.0")
 
         root.title("AX8860P · 温度监视与主板模拟器")
         root.configure(bg=BG)
@@ -89,6 +89,8 @@ class TemperatureApp:
         self._refresh_ports()
         self._update_mode()
         self._update_simulator_settings()
+        self._refresh_simulator_ip(update_sender=False)
+        self.sim_ip_var.trace_add("write", self._on_simulator_ip_changed)
         self._tick()
         if simulator:
             self.notebook.select(self.simulator_page)
@@ -212,6 +214,27 @@ class TemperatureApp:
         self.temperature_label.pack(side="left")
         self.unit_label = self._label(readout, "°C", size=22, color=MUTED)
         self.unit_label.pack(side="left", anchor="s", padx=(8, 0), pady=(0, 18))
+        ip_box = tk.Frame(
+            readout,
+            bg=FIELD,
+            highlightbackground=LINE,
+            highlightthickness=1,
+        )
+        ip_box.pack(side="right", padx=(12, 0), pady=(9, 12))
+        self._label(ip_box, "设备 IPv4", size=8, color=MUTED).pack(
+            anchor="w", padx=12, pady=(8, 1)
+        )
+        self.ip_label = tk.Label(
+            ip_box,
+            text="--",
+            bg=FIELD,
+            fg=MUTED,
+            font=(MONO, 15, "bold"),
+            anchor="w",
+        )
+        self.ip_label.pack(anchor="w", padx=12)
+        self.ip_note = self._label(ip_box, "等待有效帧", size=8, color=MUTED)
+        self.ip_note.pack(anchor="w", padx=12, pady=(1, 8))
         self.reading_note = self._label(temp_inner, "打开串口后等待有效温度帧", size=9, color=MUTED, anchor="w")
         self.reading_note.pack(fill="x")
         age_row = tk.Frame(temp_inner, bg=CARD)
@@ -237,7 +260,7 @@ class TemperatureApp:
             value.pack(side="right")
             self.stat_labels[key] = value
         self._label(diag_inner, "最近有效帧  /  HEX", size=8, color=MUTED).pack(anchor="w", pady=(8, 4))
-        self.hex_label = tk.Label(diag_inner, text="-- -- -- -- --", bg=CARD, fg=TEXT,
+        self.hex_label = tk.Label(diag_inner, text=HEX_PLACEHOLDER, bg=CARD, fg=TEXT,
                                   font=(MONO, 12), anchor="w")
         self.hex_label.pack(fill="x")
 
@@ -303,7 +326,7 @@ class TemperatureApp:
         self.sim_stop_button.grid(row=1, column=3)
         self._label(
             connection_inner,
-            "115200  ·  8N1  ·  无流控  ·  A5 5A 温度帧",
+            "115200  ·  8N1  ·  无流控  ·  A5 5A 温度 + IPv4 · 9 字节",
             color=MUTED,
             size=9,
         ).grid(row=2, column=0, columnspan=4, sticky="w", pady=(9, 0))
@@ -351,36 +374,42 @@ class TemperatureApp:
         self._label(range_row, f"{MIN_RATE_HZ} Hz", size=8, color=MUTED).pack(side="left")
         self._label(range_row, f"{MAX_RATE_HZ} Hz", size=8, color=MUTED).pack(side="right")
 
-        tk.Frame(settings, bg=LINE, height=1).pack(fill="x", pady=(20, 17))
-        fan_row = tk.Frame(settings, bg=CARD)
-        fan_row.pack(fill="x")
-        self._label(fan_row, "风扇转速", size=10).pack(side="left")
-        self.sim_fan_value = self._label(fan_row, "", size=12, color=AMBER, bold=True)
-        self.sim_fan_value.pack(side="right")
-        self.sim_fan_scale = tk.Scale(
+        tk.Frame(settings, bg=LINE, height=1).pack(fill="x", pady=(17, 12))
+        ip_header = tk.Frame(settings, bg=CARD)
+        ip_header.pack(fill="x")
+        self._label(ip_header, "模拟 IPv4 地址", size=10).pack(side="left")
+        self.sim_ip_state = self._label(ip_header, "", size=9, color=MUTED)
+        self.sim_ip_state.pack(side="right")
+        ip_field = tk.Frame(
             settings,
-            from_=MIN_FAN_RPM,
-            to=MAX_FAN_RPM,
-            resolution=50,
-            orient="horizontal",
-            variable=self.sim_fan_var,
-            command=self._update_simulator_settings,
-            showvalue=False,
-            bg=CARD,
-            fg=TEXT,
-            troughcolor=FIELD,
-            activebackground=AMBER,
-            highlightthickness=0,
-            bd=0,
-            sliderlength=18,
+            bg=FIELD,
+            highlightbackground=LINE,
+            highlightthickness=1,
         )
-        self.sim_fan_scale.pack(fill="x", pady=(5, 0))
-        fan_range = tk.Frame(settings, bg=CARD)
-        fan_range.pack(fill="x")
-        self._label(fan_range, f"{MIN_FAN_RPM} RPM", size=8, color=MUTED).pack(side="left")
-        self._label(fan_range, f"{MAX_FAN_RPM} RPM", size=8, color=MUTED).pack(side="right")
+        ip_field.pack(fill="x", pady=(6, 0))
+        self.sim_ip_entry = tk.Entry(
+            ip_field,
+            textvariable=self.sim_ip_var,
+            bg=FIELD,
+            fg=TEXT,
+            insertbackground=TEXT,
+            selectbackground="#36516c",
+            selectforeground=TEXT,
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=(MONO, 12),
+        )
+        self.sim_ip_entry.pack(fill="x", padx=11, pady=8)
+        self._label(
+            settings,
+            "填写点分十进制 IPv4；留空或 0.0.0.0 将发送 00 00 00 00。",
+            size=8,
+            color=MUTED,
+            anchor="w",
+        ).pack(fill="x", pady=(5, 0))
 
-        tk.Frame(settings, bg=LINE, height=1).pack(fill="x", pady=(17, 14))
+        tk.Frame(settings, bg=LINE, height=1).pack(fill="x", pady=(14, 10))
         temperature_row = tk.Frame(settings, bg=CARD)
         temperature_row.pack(fill="x")
         self._label(temperature_row, "温度", size=10).pack(side="left")
@@ -423,7 +452,7 @@ class TemperatureApp:
         simulated_inner.pack(fill="x", padx=14, pady=11)
         simulated_left = tk.Frame(simulated_inner, bg=FIELD)
         simulated_left.pack(side="left")
-        self._label(simulated_left, "生成的温度包", size=8, color=MUTED).pack(anchor="w")
+        self._label(simulated_left, "生成的协议帧", size=8, color=MUTED).pack(anchor="w")
         self.sim_temperature_label = self._label(
             simulated_left, "--", size=23, color=CYAN, bold=True
         )
@@ -433,7 +462,7 @@ class TemperatureApp:
 
         info = self._label(
             settings,
-            "温度滑块直接决定协议帧内容；风扇转速是独立工况参数，不进入当前 5 字节协议。",
+            "温度与模拟 IPv4 会实时写入 9 字节协议帧；参数修改后从下一帧开始生效。",
             size=9,
             color=MUTED,
             anchor="w",
@@ -489,7 +518,7 @@ class TemperatureApp:
         )
         self.sim_hex_label = tk.Label(
             telemetry,
-            text="-- -- -- -- --",
+            text=HEX_PLACEHOLDER,
             bg=FIELD,
             fg=TEXT,
             font=(MONO, 13),
@@ -503,12 +532,12 @@ class TemperatureApp:
         route.pack(side="bottom", fill="x", pady=(18, 0))
         self._label(route, "主板模拟器", size=9, color=MUTED).pack(side="left")
         self._label(route, "  →  ", size=12, color=AMBER).pack(side="left")
-        self._label(route, "STM32 温度接收", size=9, color=MUTED).pack(side="left")
+        self._label(route, "STM32 温度 / IPv4 接收", size=9, color=MUTED).pack(side="left")
         self._label(route, "单工发送", size=8, color=MUTED).pack(side="right")
 
         self.sim_message_label = self._label(
             body,
-            "选择已连接的 USB 串口，然后开始发送模拟温度帧。",
+            "填写模拟 IPv4、选择 USB 串口，然后开始发送九字节协议帧。",
             size=9,
             color=MUTED,
             anchor="w",
@@ -567,19 +596,53 @@ class TemperatureApp:
             self.reader.set_demo_mode({"正常发送": "normal", "停止发送": "silence",
                                        "仅发送坏帧": "corrupt"}[self.demo_mode_var.get()])
 
+    def _refresh_simulator_ip(self, *, update_sender: bool) -> bool:
+        text = self.sim_ip_var.get().strip()
+        try:
+            packed = encode_ipv4(text)
+        except ValueError:
+            self.sim_ip_state.configure(text="IPv4 格式无效", fg=RED)
+            return False
+        display = ".".join(str(value) for value in packed)
+        packed_hex = packed.hex(" ").upper()
+        self.sim_ip_state.configure(
+            text=f"{display} · {packed_hex}",
+            fg=BLUE if any(packed) else MUTED,
+        )
+        if update_sender and self.sim_sender is not None:
+            self.sim_sender.set_ipv4(text or "0.0.0.0")
+        return True
+
+    def _on_simulator_ip_changed(self, *_args) -> None:
+        valid = self._refresh_simulator_ip(update_sender=True)
+        if self.sim_sender is not None:
+            if valid:
+                self.sim_message_label.configure(
+                    text="模拟 IP 已更新，将从下一帧开始使用。",
+                    fg=MUTED,
+                )
+            else:
+                self.sim_message_label.configure(
+                    text="模拟 IP 格式无效；发送线程继续使用上一次有效地址。",
+                    fg=RED,
+                )
+        elif valid and self._sim_fault and "IPv4" in self._sim_fault:
+            self._sim_fault = None
+            self.sim_message_label.configure(text="模拟 IP 格式有效。", fg=MUTED)
+
     def _update_simulator_settings(self, _value=None) -> None:
         rate = min(MAX_RATE_HZ, max(MIN_RATE_HZ, int(self.sim_rate_var.get())))
-        fan_rpm = min(MAX_FAN_RPM, max(MIN_FAN_RPM, int(self.sim_fan_var.get())))
         temperature_c = min(
             MAX_TEMPERATURE_CENTIDEGREES / 100,
             max(MIN_TEMPERATURE_CENTIDEGREES / 100, float(self.sim_temperature_var.get())),
         )
         centidegrees = round(temperature_c * 100)
         self.sim_rate_value.configure(text=f"{rate} Hz")
-        self.sim_fan_value.configure(text=f"{fan_rpm} RPM")
         self.sim_temperature_value.configure(text=f"{temperature_c:.1f} °C")
         self.sim_temperature_label.configure(text=f"{centidegrees / 100:.2f} °C")
-        self.sim_packet_rate_label.configure(text=f"{rate * 5} B/s · 5 B/帧")
+        self.sim_packet_rate_label.configure(
+            text=f"{rate * FRAME_SIZE} B/s · {FRAME_SIZE} B/帧"
+        )
         if self.sim_sender is not None:
             if rate != self.sim_sender.rate_hz:
                 self.sim_send_times.clear()
@@ -604,6 +667,10 @@ class TemperatureApp:
             self._sim_fault = f"{port} 正被温度监视页面占用，请先关闭监视连接。"
             self.sim_message_label.configure(text=self._sim_fault, fg=RED)
             return
+        if not self._refresh_simulator_ip(update_sender=False):
+            self._sim_fault = "模拟 IPv4 格式无效，请输入如 10.126.29.209 的地址，或填写 0.0.0.0。"
+            self.sim_message_label.configure(text=self._sim_fault, fg=RED)
+            return
         self._update_simulator_settings()
         self._sim_frames = 0
         self._sim_bytes = 0
@@ -617,6 +684,7 @@ class TemperatureApp:
             port,
             rate_hz=int(self.sim_rate_var.get()),
             temperature_centidegrees=round(float(self.sim_temperature_var.get()) * 100),
+            ipv4=self.sim_ip_var.get().strip() or "0.0.0.0",
         )
         self._set_simulator_controls(True)
         self.sim_message_label.configure(text=f"正在打开 {port}…", fg=MUTED)
@@ -686,7 +754,7 @@ class TemperatureApp:
 
         temperature = (
             f"{int.from_bytes(self._sim_last_frame[2:4], 'little', signed=True) / 100:.2f} °C"
-            if len(self._sim_last_frame) == 5
+            if len(self._sim_last_frame) == FRAME_SIZE
             else "--"
         )
         self.sim_stat_labels["frames"].configure(text=f"{self._sim_frames:,}")
@@ -696,7 +764,7 @@ class TemperatureApp:
         self.sim_hex_label.configure(
             text=self._sim_last_frame.hex(" ").upper()
             if self._sim_last_frame
-            else "-- -- -- -- --"
+            else HEX_PLACEHOLDER
         )
 
     def _set_controls_busy(self, busy: bool) -> None:
@@ -812,6 +880,20 @@ class TemperatureApp:
         value, color, badge, note = descriptions[state]
         self.temperature_label.configure(text=value, fg=color)
         self.unit_label.configure(text="" if state == "error" else "°C", fg=color)
+        last_frame = self.monitor.last_frame
+        if last_frame is None:
+            ip_text = "--"
+            ip_color = MUTED
+            ip_note = "等待有效帧"
+        else:
+            ip_text = last_frame.ipv4
+            ip_color = BLUE if state == "valid" and last_frame.has_valid_ip else MUTED
+            if not last_frame.has_valid_ip:
+                ip_note = "未报告有效 IP"
+            else:
+                ip_note = "有效 IPv4" if state == "valid" else "最近有效帧"
+        self.ip_label.configure(text=ip_text, fg=ip_color)
+        self.ip_note.configure(text=ip_note, fg=ip_color if state == "error" else MUTED)
         self.status_badge.configure(text=badge, fg=color)
         self.reading_note.configure(text="串口连接失败或已断开" if self.monitor.fault else note,
                                     fg=RED if state == "error" else MUTED)
@@ -827,7 +909,9 @@ class TemperatureApp:
         for key, number in (("valid", self.monitor.valid_frames), ("crc", self.monitor.crc_errors),
                             ("discarded", self.monitor.discarded_bytes), ("bytes", self.monitor.received_bytes)):
             self.stat_labels[key].configure(text=f"{number:,}", fg=RED if key == "crc" and number else (CYAN if key == "valid" else TEXT))
-        self.hex_label.configure(text=self.monitor.last_frame.raw.hex(" ").upper() if self.monitor.last_frame else "-- -- -- -- --")
+        self.hex_label.configure(
+            text=last_frame.raw.hex(" ").upper() if last_frame else HEX_PLACEHOLDER
+        )
         self.connection_label.configure(text=self._active_connection if state != "closed" else "未连接")
         if state != self._previous_state:
             if state == "error":

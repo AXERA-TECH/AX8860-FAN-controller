@@ -9,6 +9,7 @@
 void Display_Init(void);
 void Display_Update(int32_t temperature_milli_c,
                     bool temperature_valid,
+                    const uint8_t *ipv4,
                     uint32_t rpm,
                     uint8_t duty_percent,
                     bool fail_safe,

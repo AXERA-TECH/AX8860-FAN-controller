@@ -1,10 +1,12 @@
-"""README 中的 A5 5A / int16 little-endian / CRC-8 流式协议。"""
+"""A5 5A / int16 温度 / IPv4 / CRC-8 九字节流式协议。"""
 
 from dataclasses import dataclass
+import ipaddress
 
 
 HEADER = b"\xa5\x5a"
-FRAME_SIZE = 5
+IPV4_SIZE = 4
+FRAME_SIZE = 9
 
 
 def crc8(data: bytes | bytearray) -> int:
@@ -21,10 +23,19 @@ def crc8(data: bytes | bytearray) -> int:
 class TemperatureFrame:
     raw: bytes
     centidegrees: int
+    ip: bytes
 
     @property
     def celsius(self) -> float:
         return self.centidegrees / 100.0
+
+    @property
+    def ipv4(self) -> str:
+        return ".".join(str(value) for value in self.ip)
+
+    @property
+    def has_valid_ip(self) -> bool:
+        return any(self.ip)
 
 
 @dataclass(frozen=True)
@@ -59,8 +70,14 @@ class FrameParser:
             if len(self._buffer) - header < FRAME_SIZE:
                 break
             raw = bytes(self._buffer[header : header + FRAME_SIZE])
-            if crc8(raw[:4]) == raw[4]:
-                frames.append(TemperatureFrame(raw, int.from_bytes(raw[2:4], "little", signed=True)))
+            if crc8(raw[:8]) == raw[8]:
+                frames.append(
+                    TemperatureFrame(
+                        raw,
+                        int.from_bytes(raw[2:4], "little", signed=True),
+                        raw[4:8],
+                    )
+                )
                 offset += FRAME_SIZE
             else:
                 crc_errors += 1
@@ -70,7 +87,33 @@ class FrameParser:
         return ParseResult(tuple(frames), crc_errors, discarded)
 
 
-def encode_frame(centidegrees: int) -> bytes:
-    """供模拟模式和协议测试使用。"""
-    payload = HEADER + centidegrees.to_bytes(2, "little", signed=True)
+def encode_ipv4(ipv4: str | bytes | bytearray | None) -> bytes:
+    """将 IPv4 编码为 4 字节；空地址表示未获得有效 IP。"""
+    if ipv4 is None:
+        return bytes(IPV4_SIZE)
+    if isinstance(ipv4, str):
+        text = ipv4.strip()
+        if not text:
+            return bytes(IPV4_SIZE)
+        try:
+            return ipaddress.IPv4Address(text).packed
+        except ipaddress.AddressValueError as exc:
+            raise ValueError(f"无效的 IPv4 地址：{ipv4}") from exc
+    if isinstance(ipv4, (bytes, bytearray)):
+        packed = bytes(ipv4)
+        if len(packed) == IPV4_SIZE:
+            return packed
+    raise ValueError("IPv4 必须是点分十进制字符串或 4 字节地址")
+
+
+def encode_frame(
+    centidegrees: int,
+    ipv4: str | bytes | bytearray | None = None,
+) -> bytes:
+    """按协议打包温度与 IPv4 地址；未提供 IP 时填充全零。"""
+    payload = (
+        HEADER
+        + centidegrees.to_bytes(2, "little", signed=True)
+        + encode_ipv4(ipv4)
+    )
     return payload + bytes([crc8(payload)])

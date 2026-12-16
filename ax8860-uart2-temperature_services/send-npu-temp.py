@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import fcntl
+import ipaddress
 import os
 from pathlib import Path
 import socket
@@ -44,8 +45,24 @@ def make_frame(temperature_mc):
     centidegrees = (abs(temperature_mc) + 5) // 10
     if temperature_mc < 0:
         centidegrees = -centidegrees
-    data = SYNC + struct.pack("<h", centidegrees)
+    data = SYNC + struct.pack("<h", centidegrees) + get_local_ipv4_bytes()
     return data + bytes((crc8(data),))
+
+
+def get_local_ipv4_bytes():
+    # A connected UDP socket reports the local address selected by the routing
+    # table without sending any traffic. Treat loopback and unspecified
+    # addresses as unavailable so the peer receives all zeros.
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("8.8.8.8", 80))
+            address = ipaddress.ip_address(probe.getsockname()[0])
+        if (address.version == 4 and not address.is_loopback
+                and not address.is_unspecified):
+            return address.packed
+    except (OSError, ValueError):
+        pass
+    return b"\x00\x00\x00\x00"
 
 
 def configure_uart(fd):
@@ -109,7 +126,8 @@ def main(rate):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Publish the maximum of four NPU temperatures")
+    parser = argparse.ArgumentParser(
+        description="Publish the maximum of four NPU temperatures and the local IPv4 address")
     parser.add_argument("--rate", type=int, default=10, metavar="FPS",
                         help="integer frame rate from 1 to 100 (default: 10)")
     args = parser.parse_args()

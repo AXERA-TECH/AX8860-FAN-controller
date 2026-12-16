@@ -85,7 +85,7 @@ class SerialReader(threading.Thread):
             now = time.monotonic()
             if self._demo_mode != "silence":
                 temperature = round((43.0 + 4.5 * math.sin((now - started) / 7)) * 100)
-                raw = encode_frame(temperature)
+                raw = encode_frame(temperature, "10.126.29.209")
                 if self._demo_mode == "corrupt":
                     raw = raw[:-1] + bytes([raw[-1] ^ 0xFF])
                 self.events.put(SerialEvent("data", now, parser.feed(raw), len(raw)))

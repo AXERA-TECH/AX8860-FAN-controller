@@ -13,6 +13,7 @@ int main(void)
     uint32_t now;
     uint32_t last_display_ms = 0U;
     bool temperature_valid;
+    uint8_t ipv4[4];
 
     Clock_Init();
     Console_Init(115200U);
@@ -42,6 +43,7 @@ int main(void)
         temperature_valid =
             TemperatureReceiver_GetLatest(&temperature_milli_c) &&
             (TemperatureReceiver_GetAgeMs(now) < TEMPERATURE_LINK_TIMEOUT_MS);
+        (void)TemperatureReceiver_GetIpv4(ipv4);
 
         FanControl_Task(temperature_milli_c, temperature_valid, now);
 
@@ -52,6 +54,7 @@ int main(void)
             {
                 Display_Update(temperature_milli_c,
                                true,
+                               ipv4,
                                FanControl_GetRpm(),
                                FanControl_GetDutyPercent(),
                                FanControl_IsFailSafe(),
