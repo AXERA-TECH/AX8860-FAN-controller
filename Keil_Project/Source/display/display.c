@@ -81,29 +81,6 @@ static void Display_DrawFan(uint32_t now_ms)
                     FanFrames[frame_index]);
 }
 
-static uint8_t Display_Ipv4Width(const uint8_t *ipv4)
-{
-    uint8_t width = 3U;
-    uint8_t i;
-
-    for (i = 0U; i < 4U; i++)
-    {
-        if (ipv4[i] >= 100U)
-        {
-            width = (uint8_t)(width + 15U);
-        }
-        else if (ipv4[i] >= 10U)
-        {
-            width = (uint8_t)(width + 10U);
-        }
-        else
-        {
-            width = (uint8_t)(width + 5U);
-        }
-    }
-    return width;
-}
-
 static bool Display_Ipv4IsAllZero(const uint8_t *ipv4)
 {
     return (ipv4[0] == 0U) &&
@@ -112,55 +89,122 @@ static bool Display_Ipv4IsAllZero(const uint8_t *ipv4)
            (ipv4[3] == 0U);
 }
 
-static void Display_DrawIpv4(uint8_t x, uint8_t y, const uint8_t *ipv4)
+static void Display_AppendIpToken(char *tokens, bool *is_dot,
+                                  uint8_t *count, char token, bool dot)
 {
-    uint8_t i;
-    uint8_t value;
-
-    for (i = 0U; i < 4U; i++)
-    {
-        value = ipv4[i];
-        if (value >= 100U)
-        {
-            OLED_DrawChar(x, y, (char)('0' + value / 100U));
-            x = (uint8_t)(x + 5U);
-        }
-        if (value >= 10U)
-        {
-            OLED_DrawChar(x, y, (char)('0' + (value / 10U) % 10U));
-            x = (uint8_t)(x + 5U);
-        }
-        OLED_DrawChar(x, y, (char)('0' + value % 10U));
-        x = (uint8_t)(x + 5U);
-
-        if (i < 3U)
-        {
-            /* The dot occupies one horizontal pixel column. */
-            OLED_DrawPixel(x, (uint8_t)(y + 5U), true);
-            OLED_DrawPixel(x, (uint8_t)(y + 6U), true);
-            x++;
-        }
-    }
+    tokens[*count] = token;
+    is_dot[*count] = dot;
+    (*count)++;
 }
 
-static void Display_DrawIpv4Placeholder(uint8_t x, uint8_t y)
+static uint8_t Display_BuildIpv4Tokens(const uint8_t *ipv4,
+                                       bool placeholder,
+                                       char *tokens,
+                                       bool *is_dot)
 {
+    uint8_t count = 0U;
     uint8_t octet;
-    uint8_t dash;
+    uint8_t value;
 
     for (octet = 0U; octet < 4U; octet++)
     {
-        for (dash = 0U; dash < 2U; dash++)
+        if (placeholder)
         {
-            OLED_DrawChar(x, y, '-');
-            x = (uint8_t)(x + 5U);
+            Display_AppendIpToken(tokens, is_dot, &count, '-', false);
+            Display_AppendIpToken(tokens, is_dot, &count, '-', false);
         }
+        else
+        {
+            value = ipv4[octet];
+            if (value >= 100U)
+            {
+                Display_AppendIpToken(tokens, is_dot, &count,
+                                      (char)('0' + value / 100U), false);
+            }
+            if (value >= 10U)
+            {
+                Display_AppendIpToken(tokens, is_dot, &count,
+                                      (char)('0' + (value / 10U) % 10U),
+                                      false);
+            }
+            Display_AppendIpToken(tokens, is_dot, &count,
+                                  (char)('0' + (value % 10U)), false);
+        }
+
         if (octet < 3U)
+        {
+            Display_AppendIpToken(tokens, is_dot, &count, '.', true);
+        }
+    }
+    return count;
+}
+
+static void Display_DrawIpv4Formatted(uint8_t y,
+                                      const uint8_t *ipv4,
+                                      bool placeholder)
+{
+    char tokens[16];
+    bool is_dot[16];
+    uint8_t gaps[16];
+    uint8_t count;
+    uint8_t char_count;
+    uint8_t remaining;
+    uint8_t i;
+    uint8_t x = 0U;
+    bool allocated;
+
+    count = Display_BuildIpv4Tokens(ipv4, placeholder, tokens, is_dot);
+    char_count = (uint8_t)(count - 3U);
+    /* A = 5 pixels per character + 3 one-column separators. */
+    remaining = (uint8_t)(OLED_WIDTH - (char_count * 5U + 3U));
+    for (i = 0U; i < count; i++)
+    {
+        gaps[i] = 0U;
+    }
+
+    /* Every separator receives one blank column first, left to right. */
+    for (i = 0U; (i < count) && (remaining > 0U); i++)
+    {
+        if (is_dot[i])
+        {
+            gaps[i]++;
+            remaining--;
+        }
+    }
+
+    /* Remaining columns go after characters in left-to-right rounds. */
+    while (remaining > 0U)
+    {
+        allocated = false;
+        for (i = 0U; (i < count) && (remaining > 0U); i++)
+        {
+            if (!is_dot[i])
+            {
+                gaps[i]++;
+                remaining--;
+                allocated = true;
+            }
+        }
+        if (!allocated)
+        {
+            break;
+        }
+    }
+
+    for (i = 0U; i < count; i++)
+    {
+        if (is_dot[i])
         {
             OLED_DrawPixel(x, (uint8_t)(y + 5U), true);
             OLED_DrawPixel(x, (uint8_t)(y + 6U), true);
             x++;
         }
+        else
+        {
+            OLED_DrawChar(x, y, tokens[i]);
+            x = (uint8_t)(x + 5U);
+        }
+        x = (uint8_t)(x + gaps[i]);
     }
 }
 
@@ -188,14 +232,11 @@ void Display_Update(int32_t temperature_milli_c,
     {
         if (Display_Ipv4IsAllZero(ipv4))
         {
-            Display_DrawIpv4Placeholder(10U, 10U);
+            Display_DrawIpv4Formatted(10U, ipv4, true);
         }
         else
         {
-            uint8_t ip_width = Display_Ipv4Width(ipv4);
-            Display_DrawIpv4((uint8_t)((OLED_WIDTH - ip_width) / 2U),
-                             10U,
-                             ipv4);
+            Display_DrawIpv4Formatted(10U, ipv4, false);
         }
     }
 
