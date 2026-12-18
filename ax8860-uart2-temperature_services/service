@@ -1,0 +1,110 @@
+#!/bin/bash
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+base=/opt/ax8860-fan-pwm
+cd "$base"
+action=${1:-status}
+case "$action" in
+    start|stop|restart|status|enable|disable|is-enabled|run|send) ;;
+    *) echo "Usage: $0 {start|stop|restart|status|enable|disable|is-enabled}" >&2; exit 2 ;;
+esac
+
+if [[ -d /run/systemd/system ]]; then
+    if [[ $action == send ]]; then
+        exec /usr/bin/python3 -I -B ./send-npu-temp.py --rate "$(<rate)"
+    fi
+    exec systemctl "$action" ax8860-npu-temp.service
+fi
+
+run=/run/ax8860-npu-temp
+mkdir -p "$run"
+log=$run/service.log
+python=$base/python/bin/python3.11
+
+running() {
+    [[ -s $run/pid ]] || return 1
+    pid=$(<"$run/pid")
+    [[ $pid =~ ^[1-9][0-9]*$ && -r /proc/$pid/cmdline ]] &&
+        [[ $(tr '\0' ' ' < "/proc/$pid/cmdline") == "/bin/bash $base/service run " ]]
+}
+
+ready() {
+    [[ -s $run/sender ]] || return 1
+    sender=$(<"$run/sender")
+    [[ $sender =~ ^[1-9][0-9]*$ && $(readlink "/proc/$sender/exe") == "$python" ]] &&
+        grep -q 'first frame' "$log"
+}
+
+supervise() {
+    exec 7>"$run/instance.lock"
+    flock -n 7
+    rm -f "$run/sender"
+    echo $$ > "$run/pid"
+    child=
+    trap 'if [[ -n $child ]]; then kill "$child" 2>/dev/null || :; wait "$child" || :; fi; exit 0' TERM INT
+    trap 'rm -f "$run/pid" "$run/sender"' EXIT
+    while true; do
+        [[ ! -f $log ]] || mv -f "$log" "$log.prev"
+        if ./enable-uart2.sh --installed >"$log" 2>&1; then
+            "$python" -I -B -S ./send-npu-temp.py --rate "$(<rate)" >>"$log" 2>&1 &
+            child=$!
+            echo "$child" > "$run/sender"
+            wait "$child" || echo "Sender exited ($?), retrying" >>"$log"
+            child=
+            rm -f "$run/sender"
+        fi
+        sleep 3 &
+        child=$!
+        wait "$child"
+        child=
+    done
+}
+
+status() {
+    if ! running; then
+        echo Stopped
+        return 3
+    fi
+    if ! ready; then
+        echo "Starting or retrying"
+        tail -n 10 "$log" >&2
+        return 1
+    fi
+    echo "Running (supervisor $pid, sender $sender)"
+    tail -n 3 "$log"
+    grep '^2:' /proc/tty/driver/serial
+}
+
+start() {
+    if ! running; then
+        # Do not keep SSH streams or the caller's control/deployment locks open.
+        setsid /bin/bash "$base/service" run 8>&- 9>&- </dev/null >/dev/null 2>&1 &
+    fi
+    for i in {1..100}; do
+        if running && ready; then break; fi
+        sleep 0.1
+    done
+    status
+}
+
+stop() {
+    if running; then
+        kill "$pid"
+        for i in {1..60}; do
+            running || return 0
+            sleep 0.1
+        done
+        echo "Supervisor did not exit" >&2
+        return 1
+    fi
+}
+
+if [[ $action == run ]]; then supervise; exit; fi
+exec 8>"$run/control.lock"
+flock -x 8
+case "$action" in
+    start|stop|status) "$action" ;;
+    restart) stop; start ;;
+    enable|disable|is-enabled) exec "$python" -I -B -S ./boot.py "$action" ;;
+    *) exit 2 ;;
+esac

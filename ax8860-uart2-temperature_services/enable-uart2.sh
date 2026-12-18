@@ -51,6 +51,15 @@ mkdir -p /run/lock
 exec 9>/run/lock/ax8860-uart2-enable.lock
 flock -x 9
 
+if [[ ! -d /run/systemd/system ]]; then
+    # The AXHelix Buildroot image leaves debugfs unmounted at boot.
+    if ! mountpoint -q /sys/kernel/debug; then
+        mount -t debugfs debugfs /sys/kernel/debug
+        trap 'umount /sys/kernel/debug' EXIT
+    fi
+    [[ -r $mux && -r $source_clock ]] || fail "UART2 pinmux or clock debug information missing"
+fi
+
 if uart_ready; then
     confirm_uart_ready
     exit 0
@@ -69,8 +78,11 @@ if [[ -r "$mux" ]]; then
         fail "UART2 pin GPIO1_A06 or GPIO1_A07 is already in use"
 fi
 
-if [[ ${1:-} == --installed ]]; then
-    module="$source_dir/modules/$(uname -r)/ax8860_uart2_live.ko"
+if [[ ${1:-} == --installed || ! -d /run/systemd/system ]]; then
+    base=/opt/ax8860-fan-pwm
+    [[ -r $base/kernel-version && $(<"$base/kernel-version") == "$(< /proc/version)" ]] ||
+        fail "Kernel build changed or module not installed. Run deploy.sh with a matching BSP."
+    module="$base/modules/$(uname -r)/ax8860_uart2_live.ko"
     [[ -r "$module" ]] || fail "No installed UART2 module for $(uname -r). Run deploy.sh."
 else
     temp_dir=$(mktemp -d /run/ax8860-uart2-enable.XXXXXXXX)
@@ -87,4 +99,4 @@ for (( attempt = 0; attempt < 50; attempt++ )); do
     fi
     sleep 0.1
 done
-fail "UART2 did not bind to ttyS2. Check journalctl -k for details."
+fail "UART2 did not bind to ttyS2. Check dmesg for details."

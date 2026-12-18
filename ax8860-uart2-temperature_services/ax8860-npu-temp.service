@@ -1,13 +1,12 @@
 [Unit]
 Description=AX8860 maximum NPU temperature and local IP over UART2
 After=systemd-udevd.service sys-kernel-debug.mount
+RequiresMountsFor=/opt/ax8860-fan-pwm
 
 [Service]
 Type=notify
-Environment=NPU_TEMP_RATE=10
-EnvironmentFile=-/etc/default/ax8860-npu-temp
-ExecStartPre=/usr/local/lib/ax8860-uart2/enable-uart2.sh --installed
-ExecStart=/usr/bin/python3 /usr/local/lib/ax8860-uart2/send-npu-temp.py --rate ${NPU_TEMP_RATE}
+ExecStartPre=/opt/ax8860-fan-pwm/enable-uart2.sh --installed
+ExecStart=/opt/ax8860-fan-pwm/service send
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=20

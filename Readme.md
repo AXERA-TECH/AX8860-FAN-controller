@@ -9,6 +9,8 @@ STM32F103C8T6；控制器根据温度调节风扇 PWM，采集实测转速，并
 
 ![安装接线图](./Keil_Project/Docments/hardware-install.png)
 
+安装前核对拨码开关 `S1704` 的状态，确认IO 已经连接到UART2-TXD 
+
 操作前请关闭设备电源，并核对 `POWER_IN`、`FAN_DRIVE`、`USART2`
 及排线的引脚定义。
 

@@ -7,7 +7,7 @@ if [[ $# != 1 ]]; then
 fi
 
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-release=$(uname -r)
+release=${KERNEL_RELEASE:-$(uname -r)}
 kernel_build=${KERNEL_BUILD_DIR:-/lib/modules/$release/build}
 if [[ ! -r "$kernel_build/Module.symvers" ]]; then
     echo "Missing prepared BSP kernel headers for $release: $kernel_build" >&2

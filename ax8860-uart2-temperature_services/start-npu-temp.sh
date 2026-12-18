@@ -32,17 +32,17 @@ if (( EUID != 0 )); then
     exit 1
 fi
 
-config=/etc/default/ax8860-npu-temp
-mkdir -p /etc/default /run/lock
+base=/opt/ax8860-fan-pwm
+mkdir -p /run/lock
 exec 8>/run/lock/ax8860-uart2-rate.lock
 flock -x 8
-pending_config=$(mktemp /etc/default/.ax8860-npu-temp.XXXXXXXX)
-trap 'rm -f -- "$pending_config"' EXIT
-printf 'NPU_TEMP_RATE=%s\n' "$rate" > "$pending_config"
+pending_config=$(mktemp "$base/.rate.XXXXXXXX")
+trap 'rm -f "$pending_config"' EXIT
+printf '%s\n' "$rate" > "$pending_config"
 chmod 0644 "$pending_config"
-mv -fT -- "$pending_config" "$config"
+mv -fT "$pending_config" "$base/rate"
 
 if "$start"; then
-    systemctl restart ax8860-npu-temp.service
+    "$base/service" restart
     echo "UART2 temperature service running at $rate frames/s"
 fi
