@@ -7,10 +7,10 @@
 
 - Keil 工程：`STM32F103_FanController.uvprojx`
 - 目标器件：STM32F103C8T6，64 KB Flash，20 KB RAM
-- 系统时钟：72 MHz
-- 当前 Crystal 配置：12 MHz PLL x6
+- 系统时钟为 64 MHz，使用内部 8 MHz RC 振荡器（HSI），无需外部晶振。
+- PLL 输入为 HSI 二分频，输出为 `8 MHz / 2 × 16 = 64 MHz`。
 - OLED：SSD1306 兼容 128x64 面板，逻辑纵屏 64x128
-- 正式固件大小：Code 9044 B，RO-data 8160 B，RAM 2692 B
+- 当前固件大小：Code 9268 B，RO-data 8160 B，RAM 2824 B
 
 ## 2. 模块划分
 
@@ -31,7 +31,7 @@
 | USART2_TX | PA2 | 未使用 | 当前温度链路只接收 |
 | USART2_RX | PA3 | USART2_RX，浮空输入 | 115200、8N1、无流控 |
 | OLED CS | PA4 | GPIO 推挽输出 | 软件片选 |
-| OLED D0/CLK | PA5 | SPI1_SCK | 9 MHz |
+| OLED D0/CLK | PA5 | SPI1_SCK | 8 MHz |
 | OLED RES | PA6 | GPIO 推挽输出 | 低电平复位 |
 | OLED D1/MOSI | PA7 | SPI1_MOSI | 屏幕数据输出 |
 | USART1_TX | PA9 | USART1_TX | 控制台输出/看门狗日志 |
@@ -67,12 +67,17 @@ TIM3_UPDATE DMA，而改为单次 DMA 写入 CCR3，避免通道冲突。
 
 初始化顺序：
 
-1. 配置 HSE/PLL、72 MHz 系统时钟和 1 ms SysTick。
-2. 初始化 USART1 控制台。
+1. 复位后 `SystemInit()` 保持 HSI，进入 `main()` 后由 `Clock_Init()` 切换到 64 MHz PLL 并更新 `SystemCoreClock`。
+2. 初始化 USART1 控制台，配置 1 ms SysTick（每次计数 64000 个内核时钟周期）。
 3. 初始化 OLED、SPI1 和显示 DMA。
 4. 初始化 TIM3 PWM、风扇 DMA、PA0 测速。
 5. 初始化 USART2 接收和 IWDG。
 6. 主循环处理控制台命令、温度有效性、风扇任务、屏幕刷新和喂狗。
+
+HCLK 和 PCLK2 均为 64 MHz，PCLK1 为 32 MHz。USART1 和 USART2 均配置为
+`115200, 8N1`，对应的 BRR 分别为 `0x022C` 和 `0x0116`。按标称 HSI 频率计算，
+两路实际波特率均约为 115108 bit/s，分频误差约为 −0.08%。HSI 随温度和电压的漂移
+也会影响串口、PWM 和屏幕刷新周期。
 
 ### 5.2 USART2 温度协议
 
@@ -109,6 +114,9 @@ A5 5A 39 0D 0A 7E 1D D1 2C
 
 ### 5.3 风扇控制
 
+APB1 使用二分频，TIM3 时钟为 `2 × PCLK1 = 64 MHz`。
+设置 `PSC = 0`、`ARR = 2559`，PWM 频率为 `64 MHz / 2560 = 25 kHz`。
+
 `FanConfig_t Config` 保存在 `Source/fan_control/fan_control.c`。
 
 | 参数 | 默认值 | 说明 |
@@ -141,7 +149,7 @@ RPM = pulses_per_second / 2 * 60 = pulses_per_second * 30
 ### 5.4 OLED 显示
 
 - SPI1 工作于主机模式，SPI Mode 0，MSB First，8 位数据。
-- APB2 为 72 MHz，SPI 分频系数为 8，SCK 频率为 9 MHz。
+- APB2 为 64 MHz，SPI 分频系数为 8，SCK 频率为 8 MHz。
 - 帧缓存大小为 128x64 / 8 = 1024 字节。
 - 逻辑坐标转换为 64x128 纵向界面，原横屏左上角对应新界面左下角。
 - 屏幕刷新周期为 40 ms，即 25 Hz。
@@ -310,6 +318,6 @@ CRC 自测：
 ## 10. 其他说明
 
 - OLED 接口没有 MISO，因此无法读取屏幕应答或控制器 ID。
-- 屏幕刷新率是逻辑 UI 更新率；SPI 一帧实际传输时间由 9 MHz 总线和 DMA 完成时间决定。
+- 屏幕按 SysTick 每 40 ms 更新一次。8 MHz SPI 传输一帧 1024 字节的像素数据需要 1.024 ms，另有命令和 DMA 设置开销。
 - 风冷安全策略优先：无有效温度数据时按最大功率运行。
 - 若修改风扇/Logo 位图，请重新运行对应生成脚本，再将生成的 C 文件加入工程。

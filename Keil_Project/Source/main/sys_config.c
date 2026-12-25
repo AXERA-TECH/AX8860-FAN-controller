@@ -6,40 +6,19 @@ static volatile uint32_t s_system_ms;
 
 void Clock_Init(void)
 {
-    ErrorStatus hse_status;
-    uint32_t pll_multiplier;
-
     RCC_DeInit();
-    RCC_HSEConfig(RCC_HSE_ON);
-    hse_status = RCC_WaitForHSEStartUp();
-
-    if (hse_status != SUCCESS)
+    while (RCC_GetFlagStatus(RCC_FLAG_HSIRDY) == RESET)
     {
-        RCC_HSICmd(ENABLE);
-        while (RCC_GetFlagStatus(RCC_FLAG_HSIRDY) == RESET)
-        {
-        }
-        RCC_SYSCLKConfig(RCC_SYSCLKSource_HSI);
-        FLASH_SetLatency(FLASH_Latency_0);
-        SystemCoreClockUpdate();
-        return;
     }
 
     FLASH_PrefetchBufferCmd(FLASH_PrefetchBuffer_Enable);
     FLASH_SetLatency(FLASH_Latency_2);
 
-#if (BOARD_HSE_HZ == 8000000UL)
-    pll_multiplier = RCC_PLLMul_9;
-#elif (BOARD_HSE_HZ == 12000000UL)
-    pll_multiplier = RCC_PLLMul_6;
-#else
-#error "Only 8 MHz and 12 MHz crystals are supported for 72 MHz operation"
-#endif
-
+    /* HSI 8 MHz / 2 x 16 = 64 MHz. APB1 runs at 32 MHz. */
     RCC_HCLKConfig(RCC_SYSCLK_Div1);
     RCC_PCLK1Config(RCC_HCLK_Div2);
     RCC_PCLK2Config(RCC_HCLK_Div1);
-    RCC_PLLConfig(RCC_PLLSource_HSE_Div1, pll_multiplier);
+    RCC_PLLConfig(RCC_PLLSource_HSI_Div2, RCC_PLLMul_16);
     RCC_PLLCmd(ENABLE);
 
     while (RCC_GetFlagStatus(RCC_FLAG_PLLRDY) == RESET)
@@ -47,12 +26,12 @@ void Clock_Init(void)
     }
 
     RCC_SYSCLKConfig(RCC_SYSCLKSource_PLLCLK);
-    while (RCC_GetSYSCLKSource() != 0x08U)
+    while (RCC_GetSYSCLKSource() != RCC_CFGR_SWS_PLL)
     {
     }
 
     RCC_LSEConfig(RCC_LSE_OFF);
-    SystemCoreClock = SYSTEM_CLOCK_HZ;
+    SystemCoreClockUpdate();
 
     RCC_APB2PeriphClockCmd(RCC_APB2Periph_AFIO, ENABLE);
     GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);

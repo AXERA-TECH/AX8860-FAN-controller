@@ -107,7 +107,7 @@ void OLED_Init(void)
     spi.SPI_CPOL = SPI_CPOL_Low;
     spi.SPI_CPHA = SPI_CPHA_1Edge;
     spi.SPI_NSS = SPI_NSS_Soft;
-    /* APB2 = 72 MHz, prescaler 8 gives the requested 9 MHz SPI clock. */
+    /* 64 MHz PCLK2 / 8 = 8 MHz SCK. The UI refresh uses SysTick. */
     spi.SPI_BaudRatePrescaler = SPI_BaudRatePrescaler_8;
     spi.SPI_FirstBit = SPI_FirstBit_MSB;
     spi.SPI_CRCPolynomial = 7U;

@@ -177,10 +177,7 @@ void FanControl_Init(void)
     gpio.GPIO_Mode = GPIO_Mode_AF_PP;
     GPIO_Init(GPIOB, &gpio);
 
-    /*
-     * HCLK is 72 MHz and APB1 is divided by two, so the TIM3 kernel clock is
-     * the same as SystemCoreClock. This avoids dependence on HSE_VALUE.
-     */
+    /* APB1 prescaler is 2, so TIM3 runs at 2 x PCLK1 = SystemCoreClock. */
     s_pwm_period = (uint16_t)(SystemCoreClock /
                                   FAN_PWM_FREQUENCY_HZ -
                               1U);

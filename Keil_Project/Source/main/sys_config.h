@@ -5,10 +5,6 @@
 #include <stdint.h>
 #include "stm32f10x.h"
 
-/* External high-speed crystal frequency. */
-#define BOARD_HSE_HZ                  12000000UL
-#define SYSTEM_CLOCK_HZ               72000000UL
-
 void Clock_Init(void);
 uint32_t System_GetTick(void);
 uint32_t System_GetPCLK1Clock(void);
